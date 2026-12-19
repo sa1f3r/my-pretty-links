@@ -24,6 +24,7 @@ const MAX_CHIP_TITLE = 80;
 // use the official icon from their open CDN instead.
 const KNOWN_ICONS = {
     'itch.io': 'https://static.itch.io/images/app-icon.png',
+    'drive.google.com': 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_32dp.png',
 };
 const BLOCK_RE = () => /(^|\n)([ \t>]*)(`{3,}|~{3,})prettylink[^\n]*\n([\s\S]*?)\n\2\3[ \t]*(?=\n|$)/g;
 
@@ -57,7 +58,14 @@ const I18N = {
         tiktok_video: (handle) => `Video by @${handle}`,
         tiktok_video_plain: 'TikTok video',
         tiktok_by: (name) => `${name} on TikTok`,
-        fallback_notice: (host) => `${host} didn't share a preview, so the card is made from the link. You can edit it or refresh later.`,
+        fallback_notice: (host) => `${host} didn't share a preview, so the card is made from the link. It will try again next time, or use Refresh.`,
+        block_not_found: "Couldn't find this card in the note. Save the note and try again.",
+        drive_folder: 'Google Drive folder',
+        drive_file: 'Google Drive file',
+        gdoc: 'Google Doc',
+        gsheet: 'Google Sheet',
+        gslides: 'Google Slides',
+        gform: 'Google Form',
         no_url: 'This card has no link',
         no_url_line: 'No link on this line',
         clipboard_not_url: 'The clipboard has no link',
@@ -101,7 +109,14 @@ const I18N = {
         tiktok_video: (handle) => `Видео @${handle}`,
         tiktok_video_plain: 'Видео в TikTok',
         tiktok_by: (name) => `${name} в TikTok`,
-        fallback_notice: (host) => `${host} не отдал превью, карточка собрана из ссылки. Её можно поправить или обновить позже.`,
+        fallback_notice: (host) => `${host} не отдал превью, карточка собрана из ссылки. В следующий раз плагин попробует снова, или нажми «Обновить».`,
+        block_not_found: 'Не нашёл эту карточку в заметке. Сохрани заметку и попробуй ещё раз.',
+        drive_folder: 'Папка на Google Диске',
+        drive_file: 'Файл на Google Диске',
+        gdoc: 'Google Документ',
+        gsheet: 'Google Таблица',
+        gslides: 'Google Презентация',
+        gform: 'Google Форма',
         no_url: 'В карточке нет ссылки',
         no_url_line: 'На этой строке нет ссылки',
         clipboard_not_url: 'В буфере обмена нет ссылки',
@@ -194,7 +209,50 @@ function buildBlock(data) {
 }
 
 // A readable stand-in title made from the link: .../ultradependence -> "Ultradependence".
+function googleKind(url) {
+    try {
+        const u = new URL(url);
+        if (u.hostname === 'drive.google.com') return u.pathname.includes('/folders/') ? 'drive_folder' : 'drive_file';
+        if (u.hostname === 'docs.google.com') {
+            const kind = u.pathname.split('/')[1];
+            return { document: 'gdoc', spreadsheets: 'gsheet', presentation: 'gslides', forms: 'gform' }[kind] || 'drive_file';
+        }
+    } catch (e) { /* not a URL */ }
+    return null;
+}
+
+// Drive's "open?id=" links redirect through a sign-in check; the file view page is the one
+// that carries a preview when the file is shared publicly.
+function googleFetchUrl(url) {
+    try {
+        const u = new URL(url);
+        if (u.hostname === 'drive.google.com' && u.pathname === '/open' && u.searchParams.get('id')) {
+            return `https://drive.google.com/file/d/${u.searchParams.get('id')}/view`;
+        }
+    } catch (e) { /* keep the link */ }
+    return url;
+}
+
+// What a card shows when the site gave nothing: a title from the link and the site name.
+function stubFor(data) {
+    return Object.assign({ site: hostOf(data.url) }, data, { title: data.title || titleFromUrl(data.url) });
+}
+
+// A block written by an older version from the link alone (no preview): load it again.
+function isStubBlock(data) {
+    if (!data.title) return false;
+    const plain = Object.keys(data).every((k) => ['url', 'title', 'site', 'layout'].includes(k));
+    const linkTitle = data.title === titleFromUrl(data.url) || data.title === oldTitleFromUrl(data.url);
+    return plain && linkTitle && (!data.site || data.site === hostOf(data.url));
+}
+
 function titleFromUrl(url) {
+    const google = googleKind(url);
+    if (google) return t(google);
+    return oldTitleFromUrl(url);
+}
+
+function oldTitleFromUrl(url) {
     try {
         const u = new URL(url);
         const last = u.pathname.split('/').filter(Boolean).pop();
@@ -202,6 +260,28 @@ function titleFromUrl(url) {
         const words = decodeURIComponent(last).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[-_+]+/g, ' ').trim();
         return words ? clean(words.charAt(0).toUpperCase() + words.slice(1), 120) : hostOf(url);
     } catch (e) { return url; }
+}
+
+// Splits a line around a chip and puts a card block in its place:
+// "see [x](url "pretty") here" -> "see" / block / "here", keeping quote, indent and list nesting.
+function chipLineToBlock(lineText, start, end, block) {
+    const before = lineText.slice(0, start);
+    const after = lineText.slice(end).trim();
+    const prefix = (before.match(/^[ \t>]*/) || [''])[0];
+    const rest = before.slice(prefix.length);
+    const marker = (rest.match(/^(?:[-*+]|\d+[.)])[ \t]+/) || [''])[0];
+    const inner = prefix + ' '.repeat(marker.length);
+    const lines = block.split('\n');
+    const out = [];
+    if (rest.trim() && rest.trim() !== marker.trim()) {
+        out.push(before.replace(/[ \t]+$/, ''));
+        lines.forEach((l) => out.push(inner + l));
+    } else {
+        out.push(prefix + marker + lines[0]);
+        lines.slice(1).forEach((l) => out.push(inner + l));
+    }
+    if (after) out.push(inner + after);
+    return out.join('\n');
 }
 
 function escapeLinkText(text) {
@@ -375,11 +455,29 @@ function itchGame(url) {
     } catch (e) { return null; }
 }
 
+// One feed request per creator for ten minutes: itch.io answers 429 to quick repeats,
+// and a note often links several games by the same person.
+const itchFeeds = new Map();
+function itchFeed(creator) {
+    const cached = itchFeeds.get(creator);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.promise;
+    const feedUrl = `https://itch.io/games/by-${creator}.xml`;
+    const promise = request({ url: feedUrl }).then(async (res) => {
+        if (res.status === 429) {
+            await new Promise((r) => setTimeout(r, 1500));
+            res = await request({ url: feedUrl });
+        }
+        if (res.status >= 400) throw new Error('HTTP ' + res.status);
+        return new DOMParser().parseFromString(decodeBody(res), 'text/xml');
+    });
+    promise.catch(() => itchFeeds.delete(creator));
+    itchFeeds.set(creator, { at: Date.now(), promise });
+    return promise;
+}
+
 async function fetchItch(url) {
     const game = itchGame(url);
-    const res = await request({ url: `https://itch.io/games/by-${game.creator}.xml` });
-    if (res.status >= 400) throw new Error('HTTP ' + res.status);
-    const xml = new DOMParser().parseFromString(decodeBody(res), 'text/xml');
+    const xml = await itchFeed(game.creator);
     const norm = (v) => (v || '').trim().toLowerCase().replace(/\/+$/, '');
     const item = Array.from(xml.getElementsByTagName('item')).find((it) => {
         const text = (tag) => { const el = it.getElementsByTagName(tag)[0]; return el ? el.textContent : ''; };
@@ -729,7 +827,10 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 }
                 marked = source.includes('](' + href + ' "' + INLINE_MARK + '")');
             }
-            if (marked && isUrl(href)) a.replaceWith(this.buildChip(a.textContent || hostOf(href), href));
+            if (marked && isUrl(href)) {
+                const title = a.textContent || hostOf(href);
+                a.replaceWith(this.buildChip(title, href, (menu) => this.addChipLayoutItems(menu, (layout) => this.chipToBlockInNote(ctx.sourcePath, title, href, layout))));
+            }
         }
     }
 
@@ -800,9 +901,23 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             const at = locate();
             if (at) view.dispatch({ changes: { from: at.from, to: at.to, insert: text } });
         };
+        this.addChipLayoutItems(menu, (layout) => {
+            const at = locate();
+            if (!at) return;
+            const line = view.state.doc.lineAt(at.from);
+            const text = chipLineToBlock(line.text, at.from - line.from, at.to - line.from, this.chipBlock(url, layout));
+            view.dispatch({ changes: { from: line.from, to: line.to, insert: text } });
+        });
+        menu.addSeparator();
         menu.addItem((item) => item.setTitle(t('refresh')).setIcon('refresh-cw').onClick(async () => {
             let meta;
-            try { meta = await this.fetchMeta(url); } catch (e) { new Notice(t('failed')); return; }
+            try { meta = await this.fetchMeta(url); } catch (e) {
+                // No preview: at least swap an unreadable link-made title for a readable one.
+                const stub = titleFromUrl(url);
+                if (stub !== title) replace(buildInline(stub, url));
+                new Notice(t('failed'));
+                return;
+            }
             this.rememberFavicon(url, meta.favicon);
             const fresh = clean(meta.title, MAX_CHIP_TITLE);
             if (fresh) replace(buildInline(fresh, url));
@@ -909,10 +1024,11 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         }
         data.url = String(data.url);
 
-        if (!data.title) {
+        if (!data.title || isStubBlock(data)) {
+            if (data.title) { data = { url: data.url, layout: data.layout }; if (!data.layout) delete data.layout; }
             const key = ctx.sourcePath + '|' + data.url;
             if (this.failed.has(key)) {
-                this.renderError(el, data, source, ctx, key);
+                this.renderCard(el, stubFor(data), source, ctx, el);
                 return;
             }
             this.renderLoading(el, data);
@@ -938,14 +1054,12 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         } catch (e) {
             // Some sites (Cloudflare-protected ones like itch.io) refuse non-browser requests.
             // Build the card from the link itself so the chosen look still applies; Refresh tries again later.
+            // The stand-in is not written to the note, so the next time the note opens it tries again.
             console.warn('My Pretty Links: failed to fetch', data.url, e);
-            new Notice(t('fallback_notice', hostOf(data.url)));
-            const next = Object.assign({ site: hostOf(data.url) }, data, { title: titleFromUrl(data.url) });
-            const written = await this.updateBlock(ctx, source, next).catch(() => false);
-            if (!written) {
-                el.empty();
-                this.renderCard(el, next, serialize(next), ctx);
-            }
+            if (!this.failed.has(key)) new Notice(t('fallback_notice', hostOf(data.url)));
+            this.failed.add(key);
+            el.empty();
+            this.renderCard(el, stubFor(data), source, ctx, el);
         } finally {
             this.inflight.delete(key);
         }
@@ -956,6 +1070,12 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             try { return await fetchYoutube(url); } catch (e) { /* fall back to the page */ }
         }
         if (isTiktok(url)) return fetchTiktok(url);
+        if (googleKind(url)) {
+            // Private files only give Google's sign-in page: treat that as "no preview".
+            const meta = await fetchGeneric(googleFetchUrl(url));
+            if (!meta.title || /sign[- ]?in|вход|войти|google accounts/i.test(meta.title)) throw new Error('private Google file');
+            return meta;
+        }
         if (itchGame(url)) {
             try { return await fetchItch(url); } catch (e) { /* fall back to the page */ }
         }
@@ -978,13 +1098,22 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
     async rewriteBlock(ctx, source, makeReplacement) {
         const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
         if (!(file instanceof TFile)) return false;
-        const target = source.trim();
+        // Notes saved with Windows line endings (CRLF) are matched as plain \n text and written back as they were.
+        const norm = (v) => String(v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n').trim();
+        const target = norm(source);
         let done = false;
-        await this.app.vault.process(file, (text) => text.replace(BLOCK_RE(), (whole, lead, prefix, fence, body) => {
-            if (done || stripPrefix(body, prefix).trim() !== target) return whole;
-            done = true;
-            return lead + makeReplacement(fence).split('\n').map((l) => prefix + l).join('\n');
-        }));
+        await this.app.vault.process(file, (raw) => {
+            const crlf = raw.includes('\r\n');
+            const text = crlf ? raw.replace(/\r\n/g, '\n') : raw;
+            const out = text.replace(BLOCK_RE(), (whole, lead, prefix, fence, body) => {
+                if (done || norm(stripPrefix(body, prefix)) !== target) return whole;
+                done = true;
+                return lead + makeReplacement(fence).split('\n').map((l) => prefix + l).join('\n');
+            });
+            if (!done) return raw;
+            return crlf ? out.replace(/\n/g, '\r\n') : out;
+        });
+        if (!done) new Notice(t('block_not_found'));
         return done;
     }
 
@@ -1091,7 +1220,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             more.addEventListener('click', (evt) => {
                 evt.preventDefault();
                 evt.stopPropagation();
-                this.cardMenu(data, source, ctx, layout).showAtMouseEvent(evt);
+                this.cardMenu(data, source, ctx, layout, el).showAtMouseEvent(evt);
             });
         } else {
             this.copyButton(body, data.url);
@@ -1100,7 +1229,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         card.addEventListener('contextmenu', (evt) => {
             evt.preventDefault();
             evt.stopPropagation();
-            this.cardMenu(data, source, ctx, layout).showAtMouseEvent(evt);
+            this.cardMenu(data, source, ctx, layout, el).showAtMouseEvent(evt);
         });
     }
 
@@ -1139,6 +1268,46 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         });
     }
 
+    chipBlock(url, layout) {
+        const data = { url };
+        if (layout !== this.layoutFor(data.url)) data.layout = layout;
+        return buildBlock(data);
+    }
+
+    // Reading view: the chip's first occurrence in the note becomes a card block.
+    async chipToBlockInNote(path, title, url, layout) {
+        const file = path && this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) return;
+        const mark = buildInline(title, url);
+        let done = false;
+        await this.app.vault.process(file, (raw) => {
+            const crlf = raw.includes('\r\n');
+            const lines = (crlf ? raw.replace(/\r\n/g, '\n') : raw).split('\n');
+            for (let i = 0; i < lines.length && !done; i++) {
+                let at = lines[i].indexOf(mark);
+                let len = mark.length;
+                if (at < 0) {
+                    const re = INLINE_RE();
+                    let m;
+                    while ((m = re.exec(lines[i]))) if (m[2] === url) { at = m.index; len = m[0].length; break; }
+                }
+                if (at < 0) continue;
+                lines[i] = chipLineToBlock(lines[i], at, at + len, this.chipBlock(url, layout));
+                done = true;
+            }
+            const out = lines.join('\n');
+            return done ? (crlf ? out.replace(/\n/g, '\r\n') : out) : raw;
+        });
+        if (!done) new Notice(t('block_not_found'));
+    }
+
+    addChipLayoutItems(menu, toBlock) {
+        menu.addSeparator();
+        for (const layout of ['card', 'cover']) {
+            menu.addItem((item) => item.setTitle(t('layout_' + layout)).setIcon(LAYOUT_ICONS[layout]).onClick(() => toBlock(layout)));
+        }
+    }
+
     async blockToChip(data, source, ctx) {
         const url = safeUrl(data.url);
         const title = clean(data.title, MAX_CHIP_TITLE);
@@ -1147,7 +1316,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         if (done && !title) this.fillInlineTitle(ctx.sourcePath, chip, url);
     }
 
-    cardMenu(data, source, ctx, current) {
+    cardMenu(data, source, ctx, current, el) {
         const menu = new Menu();
         for (const layout of LAYOUTS) {
             menu.addItem((item) => item
@@ -1166,7 +1335,15 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         menu.addItem((item) => item.setTitle(t('refresh')).setIcon('refresh-cw').onClick(() => {
             const keep = { url: data.url };
             if (data.layout) keep.layout = data.layout;
-            this.failed.delete(ctx.sourcePath + '|' + data.url);
+            const key = ctx.sourcePath + '|' + data.url;
+            this.failed.delete(key);
+            if (el && serialize(keep).trim() === source.trim()) {
+                // Nothing in the note changes (a stand-in card), so Obsidian won't redraw: load it here.
+                el.empty();
+                this.renderLoading(el, keep);
+                this.fillBlock(keep, source, ctx, el, key);
+                return;
+            }
             this.updateBlock(ctx, source, keep);
         }));
         menu.addItem((item) => item.setTitle(t('copy_url')).setIcon('copy').onClick(async () => {
