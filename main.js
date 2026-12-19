@@ -363,6 +363,40 @@ async function fetchYoutube(url) {
     };
 }
 
+// itch.io game pages sit behind Cloudflare's bot check, but each creator's public game feed
+// (itch.io/games/by-<creator>.xml) is open and lists title, short text and cover per game.
+function itchGame(url) {
+    try {
+        const u = new URL(url);
+        const m = u.hostname.match(/^([a-z0-9-]+)\.itch\.io$/i);
+        const slug = u.pathname.split('/').filter(Boolean)[0];
+        if (!m || !slug || m[1].toLowerCase() === 'www') return null;
+        return { creator: m[1].toLowerCase(), link: `https://${m[1].toLowerCase()}.itch.io/${slug.toLowerCase()}` };
+    } catch (e) { return null; }
+}
+
+async function fetchItch(url) {
+    const game = itchGame(url);
+    const res = await request({ url: `https://itch.io/games/by-${game.creator}.xml` });
+    if (res.status >= 400) throw new Error('HTTP ' + res.status);
+    const xml = new DOMParser().parseFromString(decodeBody(res), 'text/xml');
+    const norm = (v) => (v || '').trim().toLowerCase().replace(/\/+$/, '');
+    const item = Array.from(xml.getElementsByTagName('item')).find((it) => {
+        const text = (tag) => { const el = it.getElementsByTagName(tag)[0]; return el ? el.textContent : ''; };
+        return norm(text('link')) === game.link || norm(text('guid')) === game.link;
+    });
+    if (!item) throw new Error('game not in the creator feed');
+    const text = (tag) => { const el = item.getElementsByTagName(tag)[0]; return el ? el.textContent.trim() : ''; };
+    const blurb = new DOMParser().parseFromString(text('description'), 'text/html').body.textContent;
+    return {
+        title: clean(text('plainTitle') || text('title'), 200),
+        description: clean(blurb, MAX_DESCRIPTION),
+        image: text('imageurl'),
+        author: game.creator,
+        site: 'itch.io',
+    };
+}
+
 function isTiktok(url) {
     return hostMatches(hostOf(url), ['tiktok.com']);
 }
@@ -913,6 +947,9 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             try { return await fetchYoutube(url); } catch (e) { /* fall back to the page */ }
         }
         if (isTiktok(url)) return fetchTiktok(url);
+        if (itchGame(url)) {
+            try { return await fetchItch(url); } catch (e) { /* fall back to the page */ }
+        }
         const repo = githubRepo(url);
         let meta = {};
         try {
