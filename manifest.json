@@ -1,7 +1,7 @@
 {
   "id": "my-pretty-links",
   "name": "My Pretty Links",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minAppVersion": "1.1.0",
   "description": "Turn pasted links into preview cards with a cover image, title, description and site icon.",
   "author": "sa1fer",
