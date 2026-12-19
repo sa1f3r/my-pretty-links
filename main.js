@@ -322,6 +322,42 @@ function insideMarkup(lineText, ch) {
     return /\]\($/.test(before) || /\[\[[^\]]*$/.test(before) || /<$/.test(before);
 }
 
+// Every prettylink block in the note's lines, with what sits before its fence
+// (quote marks, indent, a list marker) and the matching prefix for its inner lines.
+function findBlocks(lines) {
+    const blocks = [];
+    for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^([ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)(`{3,}|~{3,})prettylink(?:[ \t].*)?$/);
+        if (!m) continue;
+        const lead = m[1];
+        const fence = m[2];
+        const col = lead.length;
+        const inner = lead.replace(/(?:[-*+]|\d+[.)])[ \t]+$/, (mk) => ' '.repeat(mk.length));
+        const body = [];
+        let j = i + 1;
+        for (; j < lines.length; j++) {
+            const l = lines[j];
+            const content = /^[ \t>]*$/.test(l.slice(0, col)) ? l.slice(col) : l.replace(/^[ \t>]*/, '');
+            const bare = content.trim();
+            if (bare.length >= fence.length && bare[0] === fence[0] && /^[`~]+$/.test(bare)) break;
+            body.push(content);
+        }
+        if (j >= lines.length) break;
+        blocks.push({ start: i, end: j, lead, inner, fence, body: body.join('\n') });
+        i = j;
+    }
+    return blocks;
+}
+
+function normBlock(text) {
+    return String(text).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n').trim();
+}
+
+function blockUrl(body) {
+    const m = body.match(/^\s*url:\s*["']?(\S+?)["']?\s*$/m) || body.trim().match(/^(https?:\/\/\S+)$/m);
+    return m ? m[1] : null;
+}
+
 function stripPrefix(body, prefix) {
     return body.split('\n').map((l) => (l.startsWith(prefix) ? l.slice(prefix.length) : l.replace(/^[ \t>]*/, ''))).join('\n');
 }
@@ -1089,10 +1125,10 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             this.rememberFavicon(data.url, meta.favicon);
             if (!meta.title) meta.title = hostOf(data.url);
             const next = Object.assign({}, meta, data, { title: data.title || meta.title });
-            const written = await this.updateBlock(ctx, source, next);
+            const written = await this.updateBlock(ctx, source, next, el);
             if (!written) {
                 el.empty();
-                this.renderCard(el, next, serialize(next), ctx);
+                this.renderCard(el, next, source, ctx);
             }
         } catch (e) {
             // Some sites (Cloudflare-protected ones like itch.io) refuse non-browser requests.
@@ -1141,30 +1177,37 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
     }
 
     // Rewrites the first prettylink block whose body matches `source`.
-    async rewriteBlock(ctx, source, makeReplacement) {
+    // Finds the card's block in the note and replaces it. Tries, in order: the exact block text,
+    // the line Obsidian drew the card from, then the card's link. Quotes, indents and list items
+    // around the block are kept; Windows line endings are written back as they were.
+    async rewriteBlock(ctx, source, makeReplacement, el, url) {
         const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
         if (!(file instanceof TFile)) return false;
-        // Notes saved with Windows line endings (CRLF) are matched as plain \n text and written back as they were.
-        const norm = (v) => String(v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n').trim();
-        const target = norm(source);
+        let line = -1;
+        try { const info = el && ctx.getSectionInfo && ctx.getSectionInfo(el); if (info) line = info.lineStart; } catch (e) { line = -1; }
+        const target = normBlock(source);
         let done = false;
         await this.app.vault.process(file, (raw) => {
             const crlf = raw.includes('\r\n');
-            const text = crlf ? raw.replace(/\r\n/g, '\n') : raw;
-            const out = text.replace(BLOCK_RE(), (whole, lead, prefix, fence, body) => {
-                if (done || norm(stripPrefix(body, prefix)) !== target) return whole;
-                done = true;
-                return lead + makeReplacement(fence).split('\n').map((l) => prefix + l).join('\n');
-            });
-            if (!done) return raw;
+            const lines = (crlf ? raw.replace(/\r\n/g, '\n') : raw).split('\n');
+            const blocks = findBlocks(lines);
+            const block = blocks.find((b) => normBlock(b.body) === target)
+                || (line >= 0 && blocks.find((b) => b.start === line))
+                || (url && blocks.find((b) => blockUrl(b.body) === url));
+            if (!block) return raw;
+            const repl = makeReplacement(block.fence).split('\n');
+            const next = [block.lead + repl[0]].concat(repl.slice(1).map((l) => block.inner + l));
+            lines.splice(block.start, block.end - block.start + 1, ...next);
+            done = true;
+            const out = lines.join('\n');
             return crlf ? out.replace(/\n/g, '\r\n') : out;
         });
         if (!done) new Notice(t('block_not_found'));
         return done;
     }
 
-    updateBlock(ctx, source, data) {
-        return this.rewriteBlock(ctx, source, (fence) => fence + BLOCK + '\n' + serialize(data) + '\n' + fence);
+    updateBlock(ctx, source, data, el) {
+        return this.rewriteBlock(ctx, source, (fence) => fence + BLOCK + '\n' + serialize(data) + '\n' + fence, el, data.url);
     }
 
     renderLoading(el, data) {
@@ -1354,11 +1397,11 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         }
     }
 
-    async blockToChip(data, source, ctx) {
+    async blockToChip(data, source, ctx, el) {
         const url = safeUrl(data.url);
         const title = clean(data.title, MAX_CHIP_TITLE);
         const chip = buildInline(title || hostOf(data.url), url);
-        const done = await this.rewriteBlock(ctx, source, () => chip);
+        const done = await this.rewriteBlock(ctx, source, () => chip, el, data.url);
         if (done && !title) this.fillInlineTitle(ctx.sourcePath, chip, url);
     }
 
@@ -1370,11 +1413,11 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 .setIcon(LAYOUT_ICONS[layout])
                 .setChecked(layout === current)
                 .onClick(() => {
-                    if (layout === 'compact') { this.blockToChip(data, source, ctx); return; }
+                    if (layout === 'compact') { this.blockToChip(data, source, ctx, el); return; }
                     const next = Object.assign({}, data);
                     if (layout === this.layoutFor(data.url)) delete next.layout;
                     else next.layout = layout;
-                    this.updateBlock(ctx, source, next);
+                    this.updateBlock(ctx, source, next, el);
                 }));
         }
         menu.addSeparator();
@@ -1390,14 +1433,14 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 this.fillBlock(keep, source, ctx, el, key);
                 return;
             }
-            this.updateBlock(ctx, source, keep);
+            this.updateBlock(ctx, source, keep, el);
         }));
         menu.addItem((item) => item.setTitle(t('copy_url')).setIcon('copy').onClick(async () => {
             await navigator.clipboard.writeText(data.url);
             new Notice(t('copied'));
         }));
         menu.addItem((item) => item.setTitle(t('to_plain')).setIcon('link-2').onClick(() => {
-            this.rewriteBlock(ctx, source, () => data.url);
+            this.rewriteBlock(ctx, source, () => data.url, el, data.url);
         }));
         return menu;
     }
