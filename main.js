@@ -296,8 +296,9 @@ function safeUrl(url) {
     return url.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
 }
 
+// "::" inside [...] is read by Dataview as an inline field ([key:: value]), which breaks the chip.
 function buildInline(title, url) {
-    return `[${escapeLinkText(title)}](${url} "${INLINE_MARK}")`;
+    return `[${escapeLinkText(String(title).replace(/\s*::\s*/g, ': '))}](${url} "${INLINE_MARK}")`;
 }
 
 // True when `line` sits inside a fenced code block or the frontmatter.
@@ -447,7 +448,13 @@ async function fetchGeneric(url) {
         const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || hostOf(url));
         return { title: name, image: type.startsWith('image/') ? url : '' };
     }
-    return parseHtml(decodeBody(res), url);
+    const meta = parseHtml(decodeBody(res), url);
+    // Steam titles pages "Steam Workshop::Item" / "Мастерская Steam::Item": keep the item's name.
+    if (/(^|\.)(steamcommunity|steampowered)\.com$/i.test(hostOf(url)) && meta.title && meta.title.includes('::')) {
+        meta.title = meta.title.split(/\s*::\s*/).filter(Boolean).pop();
+        meta.site = meta.site || 'Steam';
+    }
+    return meta;
 }
 
 function youtubeId(url) {
