@@ -606,13 +606,17 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 }
             }
 
-            const more = card.createEl('button', { cls: 'mpl-more clickable-icon', attr: { 'aria-label': t('more') } });
+            const tools = card.createDiv({ cls: 'mpl-tools' });
+            this.copyButton(tools, data.url);
+            const more = tools.createEl('button', { cls: 'mpl-tool clickable-icon', attr: { 'aria-label': t('more') } });
             setIcon(more, 'more-horizontal');
             more.addEventListener('click', (evt) => {
                 evt.preventDefault();
                 evt.stopPropagation();
                 this.cardMenu(data, source, ctx, layout).showAtMouseEvent(evt);
             });
+        } else {
+            this.copyButton(body, data.url);
         }
 
         card.addEventListener('contextmenu', (evt) => {
@@ -620,6 +624,27 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             evt.stopPropagation();
             this.cardMenu(data, source, ctx, layout).showAtMouseEvent(evt);
         });
+    }
+
+    copyButton(parent, url) {
+        const btn = parent.createEl('button', { cls: 'mpl-tool mpl-copy clickable-icon', attr: { 'aria-label': t('copy_url') } });
+        setIcon(btn, 'copy');
+        let timer = null;
+        btn.addEventListener('click', async (evt) => {
+            evt.preventDefault();
+            evt.stopPropagation();
+            await navigator.clipboard.writeText(url);
+            setIcon(btn, 'check');
+            btn.addClass('is-done');
+            btn.setAttr('aria-label', t('copied'));
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                setIcon(btn, 'copy');
+                btn.removeClass('is-done');
+                btn.setAttr('aria-label', t('copy_url'));
+            }, 1500);
+        });
+        return btn;
     }
 
     bindOpen(card, url) {

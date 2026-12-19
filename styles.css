@@ -168,23 +168,50 @@
     transform: scale(1.03);
 }
 
-/* ---------- more button ---------- */
+/* ---------- tool buttons (copy link, more) ---------- */
 
-.mpl-more {
+.mpl-tools {
     position: absolute;
     top: 6px;
     right: 6px;
+    display: flex;
+    gap: 4px;
+}
+
+.mpl-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 4px;
+    height: auto;
     border-radius: var(--radius-s, 4px);
     background: var(--background-primary);
     color: var(--text-muted);
     box-shadow: 0 0 0 1px var(--mpl-border);
-    opacity: 0;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.15s ease, color 0.15s ease;
 }
 
-.mpl-card:hover .mpl-more,
-.is-mobile .mpl-more {
+.mpl-tool svg {
+    width: 14px;
+    height: 14px;
+}
+
+.mpl-tool:hover {
+    color: var(--text-normal);
+}
+
+.mpl-tool.is-done {
+    color: var(--text-success, var(--color-green));
+}
+
+/* Buttons show up on hover; touch screens have no hover, so they stay visible there. */
+.mpl-tool {
+    opacity: 0;
+}
+
+.mpl-card:hover .mpl-tool,
+.mpl-tool:focus-visible,
+.is-mobile .mpl-tool {
     opacity: 1;
 }
 
@@ -237,7 +264,7 @@
     order: 3;
 }
 
-.mpl-card--cover .mpl-more {
+.mpl-card--cover .mpl-tools {
     top: 8px;
     right: 8px;
 }
@@ -284,6 +311,27 @@
     -webkit-line-clamp: 1;
     font-weight: var(--font-medium, 500);
     font-size: var(--font-ui-small, 13px);
+}
+
+/* In the chip the button takes no room until hover, so the chip keeps its size. */
+.mpl-card--compact .mpl-copy {
+    order: 3;
+    flex: none;
+    max-width: 0;
+    padding: 2px 0;
+    margin-left: -8px;
+    overflow: hidden;
+    background: none;
+    box-shadow: none;
+    transition: opacity 0.15s ease, max-width 0.15s ease, margin 0.15s ease;
+}
+
+.mpl-card--compact:hover .mpl-copy,
+.mpl-card--compact .mpl-copy:focus-visible,
+.is-mobile .mpl-card--compact .mpl-copy {
+    max-width: 22px;
+    margin-left: 0;
+    margin-right: -6px;
 }
 
 .mpl-card--compact:hover {
