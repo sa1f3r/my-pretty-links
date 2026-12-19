@@ -81,6 +81,12 @@
     object-fit: contain;
 }
 
+/* Dark favicons (GitHub, Notion…) vanish on dark themes: give them a light backing. */
+.theme-dark img.mpl-favicon {
+    padding: 1px;
+    background: rgba(255, 255, 255, 0.9);
+}
+
 .mpl-favicon--fallback {
     display: inline-flex;
     color: var(--text-faint);
@@ -182,37 +188,40 @@
     opacity: 1;
 }
 
-/* ---------- layout: card (text left, image right) ---------- */
+/* ---------- layout: card (image left, text right) ---------- */
 
 .mpl-card--card {
-    min-height: 104px;
+    max-width: 560px;
+    min-height: 96px;
 }
 
 .mpl-card--card .mpl-body {
     justify-content: center;
-    padding: 12px 16px;
+    padding: 10px 14px;
 }
 
+/* The image is taken out of the flow, so a tall or square picture can't stretch the card. */
 .mpl-card--card .mpl-thumb {
-    order: 2;
-    width: min(32%, 220px);
-    margin: 6px;
+    position: relative;
+    width: 150px;
+    margin: 6px 0 6px 6px;
     border-radius: var(--mpl-radius-inner);
+}
+
+.mpl-card--card .mpl-thumb img {
+    position: absolute;
+    inset: 0;
 }
 
 .mpl-card--card .mpl-title {
     -webkit-line-clamp: 1;
 }
 
-.mpl-card--card:not(.mpl-no-image) .mpl-more {
-    right: calc(min(32%, 220px) + 12px);
-}
-
 /* ---------- layout: cover (image on top) ---------- */
 
 .mpl-card--cover {
     flex-direction: column;
-    max-width: 480px;
+    max-width: 420px;
 }
 
 .mpl-card--cover .mpl-thumb {
@@ -346,16 +355,13 @@
         -webkit-line-clamp: 1;
     }
     .mpl-card--card .mpl-thumb {
-        width: 34%;
+        width: 96px;
     }
 }
 
 @container (max-width: 280px) {
     .mpl-card--card .mpl-thumb {
         display: none;
-    }
-    .mpl-card--card .mpl-more {
-        right: 6px;
     }
 }
 
