@@ -56,6 +56,7 @@ const I18N = {
         retry: 'Retry',
         tiktok_video: (handle) => `Video by @${handle}`,
         tiktok_video_plain: 'TikTok video',
+        tiktok_by: (name) => `${name} on TikTok`,
         fallback_notice: (host) => `${host} didn't share a preview, so the card is made from the link. You can edit it or refresh later.`,
         no_url: 'This card has no link',
         no_url_line: 'No link on this line',
@@ -99,6 +100,7 @@ const I18N = {
         retry: 'Повторить',
         tiktok_video: (handle) => `Видео @${handle}`,
         tiktok_video_plain: 'Видео в TikTok',
+        tiktok_by: (name) => `${name} в TikTok`,
         fallback_notice: (host) => `${host} не отдал превью, карточка собрана из ссылки. Её можно поправить или обновить позже.`,
         no_url: 'В карточке нет ссылки',
         no_url_line: 'На этой строке нет ссылки',
@@ -372,15 +374,44 @@ function tiktokHandle(url) {
     } catch (e) { return null; }
 }
 
-// TikTok: the page itself usually carries real preview tags ("kr4xxx on TikTok", cover, caption).
-// When it only returns the generic "TikTok - Make Your Day" shell, try TikTok's oEmbed, and
-// failing that build the card from the author handle in the link.
+// TikTok: the video page keeps its data in a JSON block (__UNIVERSAL_DATA_FOR_REHYDRATION__):
+// caption, author and cover. Some responses also carry Open Graph tags. When the page has neither
+// (the generic "TikTok - Make Your Day" shell), try TikTok's oEmbed, then the author handle in the link.
+function parseTiktokPage(html, url) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const script = doc.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+    if (script) {
+        try {
+            const scope = (JSON.parse(script.textContent || '{}').__DEFAULT_SCOPE__) || {};
+            const detail = scope['webapp.video-detail'] || {};
+            const item = (detail.itemInfo && detail.itemInfo.itemStruct) || {};
+            const author = item.author || {};
+            const video = item.video || {};
+            const share = detail.shareMeta || {};
+            const name = author.nickname || author.uniqueId;
+            if (item.id && (name || item.desc)) {
+                return {
+                    title: clean(share.title || (name ? t('tiktok_by', name) : ''), 200),
+                    description: clean(item.desc || share.desc, MAX_DESCRIPTION),
+                    image: video.cover || video.originCover || video.dynamicCover || '',
+                    favicon: 'https://www.tiktok.com/favicon.ico',
+                    site: 'TikTok',
+                };
+            }
+        } catch (e) { /* fall through to the tags */ }
+    }
+    const page = parseHtml(html, url);
+    if (page.title && !/make your day/i.test(page.title) && page.title.toLowerCase() !== 'tiktok') {
+        return Object.assign({}, page, { site: 'TikTok', favicon: 'https://www.tiktok.com/favicon.ico' });
+    }
+    return null;
+}
+
 async function fetchTiktok(url) {
     try {
-        const page = await fetchGeneric(url);
-        if (page.title && !/make your day/i.test(page.title) && page.title.toLowerCase() !== 'tiktok') {
-            return Object.assign({}, page, { site: 'TikTok', favicon: page.favicon || 'https://www.tiktok.com/favicon.ico' });
-        }
+        const res = await fetchPage(url);
+        const found = parseTiktokPage(decodeBody(res), url);
+        if (found) return found;
     } catch (e) { /* try oEmbed */ }
     let j = {};
     try {
