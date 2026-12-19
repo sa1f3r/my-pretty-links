@@ -271,7 +271,7 @@
 
 /* ---------- layout: compact (one-line chip) ---------- */
 
-.mpl-root:has(.mpl-card--compact) {
+.mpl-root--compact {
     margin: 0.35em 0;
 }
 
@@ -288,20 +288,12 @@
     padding: 4px 14px 4px 10px;
 }
 
-.mpl-card--compact .mpl-site {
-    display: contents;
-}
-
-.mpl-card--compact .mpl-favicon {
-    order: 0;
-}
-
 .mpl-card--compact .mpl-title {
-    order: 1;
+    flex: 0 1 auto;
+    min-width: 0;
 }
 
 .mpl-card--compact .mpl-host {
-    order: 2;
     flex: none;
     font-size: var(--font-ui-smaller, 12px);
     color: var(--text-muted);
@@ -315,7 +307,6 @@
 
 /* In the chip the button takes no room until hover, so the chip keeps its size. */
 .mpl-card--compact .mpl-copy {
-    order: 3;
     flex: none;
     max-width: 0;
     padding: 2px 0;

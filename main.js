@@ -575,7 +575,10 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
         const body = card.createDiv({ cls: 'mpl-body' });
 
-        const site = body.createDiv({ cls: 'mpl-site' });
+        // The chip is one flat row: icon, title, host. Other layouts put icon and site name on their own line above the title.
+        const compact = layout === 'compact';
+        if (compact) el.addClass('mpl-root--compact');
+        const site = compact ? body : body.createDiv({ cls: 'mpl-site' });
         if (this.settings.showFavicon) {
             const icon = site.createEl('img', { cls: 'mpl-favicon', attr: { src: data.favicon || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
             icon.addEventListener('error', () => {
@@ -584,9 +587,13 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 icon.replaceWith(fallback);
             });
         }
-        site.createSpan({ cls: 'mpl-host', text: layout === 'compact' ? hostOf(data.url) : (data.site || hostOf(data.url)) });
-
-        body.createDiv({ cls: 'mpl-title', text: String(data.title) });
+        if (compact) {
+            body.createDiv({ cls: 'mpl-title', text: String(data.title) });
+            body.createSpan({ cls: 'mpl-host', text: hostOf(data.url) });
+        } else {
+            site.createSpan({ cls: 'mpl-host', text: data.site || hostOf(data.url) });
+            body.createDiv({ cls: 'mpl-title', text: String(data.title) });
+        }
 
         if (layout !== 'compact') {
             const sub = data.author || (this.settings.showDescription ? data.description : '');
