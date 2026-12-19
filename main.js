@@ -19,6 +19,12 @@ const GITHUB_RESERVED = ['orgs', 'topics', 'features', 'marketplace', 'settings'
 const INLINE_MARK = 'pretty';
 const INLINE_RE = () => /\[((?:\\.|[^\\\]\n])*)\]\((https?:\/\/[^\s)]+) "pretty"\)/g;
 const MAX_CHIP_TITLE = 80;
+
+// Sites whose own favicon sits behind bot protection (so the plugin can't load it):
+// use the official icon from their open CDN instead.
+const KNOWN_ICONS = {
+    'itch.io': 'https://static.itch.io/images/app-icon.png',
+};
 const BLOCK_RE = () => /(^|\n)([ \t>]*)(`{3,}|~{3,})prettylink[^\n]*\n([\s\S]*?)\n\2\3[ \t]*(?=\n|$)/g;
 
 const DEFAULT_SETTINGS = {
@@ -595,6 +601,13 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         new Notice(t('no_url_cursor'));
     }
 
+    iconFor(url, stored) {
+        const host = hostOf(url);
+        const known = Object.keys(KNOWN_ICONS).find((h) => host === h || host.endsWith('.' + h));
+        if (known) return KNOWN_ICONS[known];
+        return stored || this.settings.favicons[host] || absolutize('/favicon.ico', url);
+    }
+
     rememberFavicon(url, favicon) {
         if (!favicon) return;
         const host = hostOf(url);
@@ -607,7 +620,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
     buildChip(title, url, onMenu) {
         const chip = createSpan({ cls: 'mpl-inline', attr: { 'aria-label': url, 'data-tooltip-position': 'top' } });
         if (this.settings.showFavicon) {
-            const src = this.settings.favicons[hostOf(url)] || absolutize('/favicon.ico', url);
+            const src = this.iconFor(url);
             const icon = chip.createEl('img', { cls: 'mpl-favicon', attr: { src, alt: '', referrerpolicy: 'no-referrer' } });
             icon.addEventListener('error', () => {
                 const fallback = createSpan({ cls: 'mpl-favicon mpl-favicon--fallback' });
@@ -939,7 +952,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             } else if (layout === 'cover') {
                 // No picture: a tinted banner with the site icon keeps the cover look.
                 const thumb = card.createDiv({ cls: 'mpl-thumb mpl-thumb--placeholder' });
-                const big = thumb.createEl('img', { cls: 'mpl-placeholder-icon', attr: { src: data.favicon || this.settings.favicons[hostOf(data.url)] || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
+                const big = thumb.createEl('img', { cls: 'mpl-placeholder-icon', attr: { src: this.iconFor(data.url, data.favicon), alt: '', referrerpolicy: 'no-referrer' } });
                 big.addEventListener('error', () => {
                     const fallback = createSpan({ cls: 'mpl-placeholder-icon mpl-placeholder-icon--fallback' });
                     setIcon(fallback, 'globe');
@@ -957,7 +970,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         if (compact) el.addClass('mpl-root--compact');
         const site = compact ? body : body.createDiv({ cls: 'mpl-site' });
         if (this.settings.showFavicon) {
-            const icon = site.createEl('img', { cls: 'mpl-favicon', attr: { src: data.favicon || this.settings.favicons[hostOf(data.url)] || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
+            const icon = site.createEl('img', { cls: 'mpl-favicon', attr: { src: this.iconFor(data.url, data.favicon), alt: '', referrerpolicy: 'no-referrer' } });
             icon.addEventListener('error', () => {
                 const fallback = createSpan({ cls: 'mpl-favicon mpl-favicon--fallback' });
                 setIcon(fallback, 'globe');
