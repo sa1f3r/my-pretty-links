@@ -10,7 +10,7 @@ Turn pasted links into preview cards with a cover image, title, description and 
 - **Three looks:**
   - **Card**: image on the left, text on the right.
   - **Cover**: a large image on top, for videos and game pages.
-  - **Compact**: a one-line chip that sits among your text.
+  - **Compact**: an inline chip, the same as the one for links inside a sentence. The line stays ordinary text, so you can keep writing before and after it.
 - **Inline chips**: paste a link in the middle of a sentence and turn it into a small chip that sits in your text.
 - **Look picked by site**: YouTube, Vimeo, itch.io and similar sites get a cover.
 - **GitHub repositories** show stars and the main language.
@@ -97,7 +97,7 @@ You can restyle cards with a CSS snippet through these variables on `.mpl-root`:
 ### Возможности
 
 - **Вставка ссылки в пустую строку** открывает меню: карточка, обложка, плашка или оставить ссылкой. В настройках можно сделать карточку сразу или отключить это совсем.
-- **Три вида:** карточка (картинка слева, текст справа), обложка (большая картинка сверху), плашка (компактная строчка в тексте).
+- **Три вида:** карточка (картинка слева, текст справа), обложка (большая картинка сверху), плашка (это плашка в тексте: строка остаётся обычным текстом, и до и после неё можно писать).
 - **Вид подбирается по сайту**: YouTube, Vimeo, itch.io и подобные получают обложку.
 - **GitHub**: звёзды и основной язык для ссылок на репозитории.
 - **Кнопка копирования ссылки** появляется при наведении на карточку.

@@ -573,11 +573,11 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
         evt.preventDefault();
         if (this.settings.pasteAction === 'card') {
-            this.replaceLineWithCard(editor, cursor.line, text);
+            this.replaceLineWithCard(editor, cursor.line, text, null, info && info.file ? info.file.path : null);
             return;
         }
         editor.replaceSelection(text);
-        this.showPasteMenu(editor, cursor.line, text);
+        this.showPasteMenu(editor, cursor.line, text, info && info.file ? info.file.path : null);
     }
 
     menuPosition(editor, pos) {
@@ -816,7 +816,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         }));
     }
 
-    showPasteMenu(editor, line, url) {
+    showPasteMenu(editor, line, url, path) {
         const menu = new Menu();
         for (const layout of LAYOUTS) {
             menu.addItem((item) => item
@@ -824,7 +824,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 .setIcon(LAYOUT_ICONS[layout])
                 .onClick(() => {
                     if (editor.getLine(line).trim() !== url) return;
-                    this.replaceLineWithCard(editor, line, url, layout);
+                    this.replaceLineWithCard(editor, line, url, layout, path);
                 }));
         }
         menu.addSeparator();
@@ -840,7 +840,16 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         else menu.showAtPosition({ x: window.innerWidth / 2, y: window.innerHeight / 3 });
     }
 
-    replaceLineWithCard(editor, line, url, layout) {
+    // "Compact" is no longer a block of its own: it becomes an inline chip, so the line stays
+    // ordinary text and can be written around.
+    replaceLineWithCard(editor, line, url, layout, path) {
+        if ((layout || this.layoutFor(url)) === 'compact') {
+            const text = editor.getLine(line);
+            const ch = Math.max(0, text.indexOf(url));
+            if (!path) { const f = this.app.workspace.getActiveFile(); path = f ? f.path : null; }
+            this.insertInline(editor, path, { line, ch }, url, text.indexOf(url) >= 0 ? url.length : 0);
+            return;
+        }
         const data = { url };
         if (layout && layout !== this.layoutFor(url)) data.layout = layout;
         const text = editor.getLine(line);
@@ -1130,6 +1139,14 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         });
     }
 
+    async blockToChip(data, source, ctx) {
+        const url = safeUrl(data.url);
+        const title = clean(data.title, MAX_CHIP_TITLE);
+        const chip = buildInline(title || hostOf(data.url), url);
+        const done = await this.rewriteBlock(ctx, source, () => chip);
+        if (done && !title) this.fillInlineTitle(ctx.sourcePath, chip, url);
+    }
+
     cardMenu(data, source, ctx, current) {
         const menu = new Menu();
         for (const layout of LAYOUTS) {
@@ -1138,6 +1155,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 .setIcon(LAYOUT_ICONS[layout])
                 .setChecked(layout === current)
                 .onClick(() => {
+                    if (layout === 'compact') { this.blockToChip(data, source, ctx); return; }
                     const next = Object.assign({}, data);
                     if (layout === this.layoutFor(data.url)) delete next.layout;
                     else next.layout = layout;
