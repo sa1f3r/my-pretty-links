@@ -48,6 +48,8 @@ const I18N = {
         loading: 'Loading preview…',
         failed: "Couldn't load a preview",
         retry: 'Retry',
+        tiktok_video: (handle) => `Video by @${handle}`,
+        tiktok_video_plain: 'TikTok video',
         fallback_notice: (host) => `${host} didn't share a preview, so the card is made from the link. You can edit it or refresh later.`,
         no_url: 'This card has no link',
         no_url_line: 'No link on this line',
@@ -89,6 +91,8 @@ const I18N = {
         loading: 'Загружаю превью…',
         failed: 'Не удалось загрузить превью',
         retry: 'Повторить',
+        tiktok_video: (handle) => `Видео @${handle}`,
+        tiktok_video_plain: 'Видео в TikTok',
         fallback_notice: (host) => `${host} не отдал превью, карточка собрана из ссылки. Её можно поправить или обновить позже.`,
         no_url: 'В карточке нет ссылки',
         no_url_line: 'На этой строке нет ссылки',
@@ -350,6 +354,36 @@ async function fetchYoutube(url) {
         image: id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : j.thumbnail_url,
         favicon: 'https://www.youtube.com/favicon.ico',
         site: 'YouTube',
+    };
+}
+
+function isTiktok(url) {
+    return hostMatches(hostOf(url), ['tiktok.com']);
+}
+
+function tiktokHandle(url) {
+    try {
+        const m = new URL(url).pathname.match(/^\/@([\w.-]+)/);
+        return m ? m[1] : null;
+    } catch (e) { return null; }
+}
+
+// TikTok pages only render through scripts, so the page itself has no useful preview.
+// Its official oEmbed gives the title, author and cover in some regions; elsewhere it gives
+// nothing, and the card falls back to the author handle from the link.
+async function fetchTiktok(url) {
+    let j = {};
+    try {
+        const res = await request({ url: 'https://www.tiktok.com/oembed?url=' + encodeURIComponent(url) });
+        if (res.status < 400) j = res.json || {};
+    } catch (e) { /* use the link alone */ }
+    const handle = (j.author_unique_id || tiktokHandle(url) || '').replace(/^@/, '');
+    return {
+        title: clean(j.title, 200) || (handle ? t('tiktok_video', handle) : t('tiktok_video_plain')),
+        author: j.title ? clean(j.author_name, 80) : '',
+        image: j.thumbnail_url || '',
+        favicon: 'https://www.tiktok.com/favicon.ico',
+        site: 'TikTok',
     };
 }
 
@@ -830,6 +864,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         if (youtubeId(url)) {
             try { return await fetchYoutube(url); } catch (e) { /* fall back to the page */ }
         }
+        if (isTiktok(url)) return fetchTiktok(url);
         const repo = githubRepo(url);
         let meta = {};
         try {

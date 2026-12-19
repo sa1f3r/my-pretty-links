@@ -74,6 +74,7 @@ The plugin goes online only when you paste a link or refresh a card:
 
 - it loads the linked page to read its title, description, image and icon;
 - for YouTube links it uses YouTube's oEmbed endpoint (`youtube.com/oembed`);
+- for TikTok links it uses TikTok's oEmbed endpoint (`tiktok.com/oembed`);
 - for GitHub repository links it calls the public GitHub API (`api.github.com`). You can turn this off in settings.
 
 Images and icons in cards load straight from the linked sites. The plugin uses no third-party services, no analytics and no accounts.
@@ -115,4 +116,4 @@ You can restyle cards with a CSS snippet through these variables on `.mpl-root`:
 
 ### Сеть
 
-Плагин выходит в сеть только когда вы вставляете ссылку или обновляете карточку: загружает саму страницу, для YouTube использует oEmbed, для репозиториев GitHub обращается к публичному API GitHub (это можно выключить в настройках). Картинки и иконки грузятся напрямую с сайтов. Сторонних сервисов, аналитики и аккаунтов нет.
+Плагин выходит в сеть только когда вы вставляете ссылку или обновляете карточку: загружает саму страницу, для YouTube и TikTok использует их oEmbed, для репозиториев GitHub обращается к публичному API GitHub (это можно выключить в настройках). Картинки и иконки грузятся напрямую с сайтов. Сторонних сервисов, аналитики и аккаунтов нет.
