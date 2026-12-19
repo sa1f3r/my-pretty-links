@@ -269,6 +269,31 @@
     right: 8px;
 }
 
+.mpl-card--cover .mpl-thumb--placeholder {
+    aspect-ratio: 3 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--mpl-accent) 14%, transparent);
+}
+
+.mpl-placeholder-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    object-fit: contain;
+}
+
+.mpl-placeholder-icon--fallback {
+    display: inline-flex;
+    color: var(--text-muted);
+}
+
+.mpl-placeholder-icon--fallback svg {
+    width: 36px;
+    height: 36px;
+}
+
 /* ---------- layout: compact (one-line chip) ---------- */
 
 .mpl-root--compact {

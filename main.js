@@ -48,6 +48,7 @@ const I18N = {
         loading: 'Loading preview…',
         failed: "Couldn't load a preview",
         retry: 'Retry',
+        fallback_notice: (host) => `${host} didn't share a preview, so the card is made from the link. You can edit it or refresh later.`,
         no_url: 'This card has no link',
         no_url_line: 'No link on this line',
         clipboard_not_url: 'The clipboard has no link',
@@ -88,6 +89,7 @@ const I18N = {
         loading: 'Загружаю превью…',
         failed: 'Не удалось загрузить превью',
         retry: 'Повторить',
+        fallback_notice: (host) => `${host} не отдал превью, карточка собрана из ссылки. Её можно поправить или обновить позже.`,
         no_url: 'В карточке нет ссылки',
         no_url_line: 'На этой строке нет ссылки',
         clipboard_not_url: 'В буфере обмена нет ссылки',
@@ -177,6 +179,17 @@ function serialize(data) {
 
 function buildBlock(data) {
     return '```' + BLOCK + '\n' + serialize(data) + '\n```';
+}
+
+// A readable stand-in title made from the link: .../ultradependence -> "Ultradependence".
+function titleFromUrl(url) {
+    try {
+        const u = new URL(url);
+        const last = u.pathname.split('/').filter(Boolean).pop();
+        if (!last) return hostOf(url);
+        const words = decodeURIComponent(last).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[-_+]+/g, ' ').trim();
+        return words ? clean(words.charAt(0).toUpperCase() + words.slice(1), 120) : hostOf(url);
+    } catch (e) { return url; }
 }
 
 function escapeLinkText(text) {
@@ -491,7 +504,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
     async fillInlineTitle(path, placeholder, url) {
         let meta;
-        try { meta = await this.fetchMeta(url); } catch (e) { return; }
+        try { meta = await this.fetchMeta(url); } catch (e) { meta = { title: titleFromUrl(url) }; }
         this.rememberFavicon(url, meta.favicon);
         const title = clean(meta.title, MAX_CHIP_TITLE);
         if (!title) return;
@@ -798,10 +811,16 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 this.renderCard(el, next, serialize(next), ctx);
             }
         } catch (e) {
+            // Some sites (Cloudflare-protected ones like itch.io) refuse non-browser requests.
+            // Build the card from the link itself so the chosen look still applies; Refresh tries again later.
             console.warn('My Pretty Links: failed to fetch', data.url, e);
-            this.failed.add(key);
-            el.empty();
-            this.renderError(el, data, source, ctx, key);
+            new Notice(t('fallback_notice', hostOf(data.url)));
+            const next = Object.assign({ site: hostOf(data.url) }, data, { title: titleFromUrl(data.url) });
+            const written = await this.updateBlock(ctx, source, next).catch(() => false);
+            if (!written) {
+                el.empty();
+                this.renderCard(el, next, serialize(next), ctx);
+            }
         } finally {
             this.inflight.delete(key);
         }
@@ -882,6 +901,15 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
                 const thumb = card.createDiv({ cls: 'mpl-thumb' });
                 const img = thumb.createEl('img', { attr: { src: data.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' } });
                 img.addEventListener('error', () => { thumb.remove(); card.addClass('mpl-no-image'); });
+            } else if (layout === 'cover') {
+                // No picture: a tinted banner with the site icon keeps the cover look.
+                const thumb = card.createDiv({ cls: 'mpl-thumb mpl-thumb--placeholder' });
+                const big = thumb.createEl('img', { cls: 'mpl-placeholder-icon', attr: { src: data.favicon || this.settings.favicons[hostOf(data.url)] || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
+                big.addEventListener('error', () => {
+                    const fallback = createSpan({ cls: 'mpl-placeholder-icon mpl-placeholder-icon--fallback' });
+                    setIcon(fallback, 'globe');
+                    big.replaceWith(fallback);
+                });
             } else {
                 card.addClass('mpl-no-image');
             }
@@ -894,7 +922,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         if (compact) el.addClass('mpl-root--compact');
         const site = compact ? body : body.createDiv({ cls: 'mpl-site' });
         if (this.settings.showFavicon) {
-            const icon = site.createEl('img', { cls: 'mpl-favicon', attr: { src: data.favicon || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
+            const icon = site.createEl('img', { cls: 'mpl-favicon', attr: { src: data.favicon || this.settings.favicons[hostOf(data.url)] || absolutize('/favicon.ico', data.url), alt: '', referrerpolicy: 'no-referrer' } });
             icon.addEventListener('error', () => {
                 const fallback = createSpan({ cls: 'mpl-favicon mpl-favicon--fallback' });
                 setIcon(fallback, 'globe');
