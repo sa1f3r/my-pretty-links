@@ -279,11 +279,9 @@ function request(params) {
 }
 
 async function fetchPage(url) {
-    const res = await request({
-        url,
-        method: 'GET',
-        headers: { 'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
-    });
+    // A plain request with Obsidian's own headers: some sites (TikTok) only share their
+    // preview tags with requests that look like this.
+    const res = await request({ url, method: 'GET' });
     if (res.status >= 400) throw new Error('HTTP ' + res.status);
     return res;
 }
@@ -374,10 +372,16 @@ function tiktokHandle(url) {
     } catch (e) { return null; }
 }
 
-// TikTok pages only render through scripts, so the page itself has no useful preview.
-// Its official oEmbed gives the title, author and cover in some regions; elsewhere it gives
-// nothing, and the card falls back to the author handle from the link.
+// TikTok: the page itself usually carries real preview tags ("kr4xxx on TikTok", cover, caption).
+// When it only returns the generic "TikTok - Make Your Day" shell, try TikTok's oEmbed, and
+// failing that build the card from the author handle in the link.
 async function fetchTiktok(url) {
+    try {
+        const page = await fetchGeneric(url);
+        if (page.title && !/make your day/i.test(page.title) && page.title.toLowerCase() !== 'tiktok') {
+            return Object.assign({}, page, { site: 'TikTok', favicon: page.favicon || 'https://www.tiktok.com/favicon.ico' });
+        }
+    } catch (e) { /* try oEmbed */ }
     let j = {};
     try {
         const res = await request({ url: 'https://www.tiktok.com/oembed?url=' + encodeURIComponent(url) });
