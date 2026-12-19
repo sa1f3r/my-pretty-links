@@ -76,6 +76,7 @@ The plugin goes online only when you paste a link or refresh a card:
 - for YouTube links it uses YouTube's oEmbed endpoint (`youtube.com/oembed`);
 - for TikTok links it uses TikTok's oEmbed endpoint (`tiktok.com/oembed`);
 - for itch.io games it reads the creator's public game feed (`itch.io/games/by-<creator>.xml`);
+- for Roblox game links it uses Roblox's public game APIs (`apis.roblox.com`, `games.roblox.com`, `thumbnails.roblox.com`);
 - for GitHub repository links it calls the public GitHub API (`api.github.com`). You can turn this off in settings.
 
 Images and icons in cards load straight from the linked sites. The plugin uses no third-party services, no analytics and no accounts.
@@ -117,4 +118,4 @@ You can restyle cards with a CSS snippet through these variables on `.mpl-root`:
 
 ### Сеть
 
-Плагин выходит в сеть только когда вы вставляете ссылку или обновляете карточку: загружает саму страницу, для YouTube и TikTok использует их oEmbed, для игр itch.io читает открытую ленту игр автора, для репозиториев GitHub обращается к публичному API GitHub (это можно выключить в настройках). Картинки и иконки грузятся напрямую с сайтов. Сторонних сервисов, аналитики и аккаунтов нет.
+Плагин выходит в сеть только когда вы вставляете ссылку или обновляете карточку: загружает саму страницу, для YouTube и TikTok использует их oEmbed, для игр itch.io читает открытую ленту игр автора, для игр Roblox использует открытые API Roblox, для репозиториев GitHub обращается к публичному API GitHub (это можно выключить в настройках). Картинки и иконки грузятся напрямую с сайтов. Сторонних сервисов, аналитики и аккаунтов нет.

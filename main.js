@@ -12,7 +12,7 @@ const LAYOUTS = ['card', 'cover', 'compact'];
 const LAYOUT_ICONS = { card: 'layout-list', cover: 'image', compact: 'link' };
 const KEY_ORDER = ['url', 'title', 'description', 'image', 'favicon', 'site', 'author', 'stars', 'language', 'layout'];
 const MAX_DESCRIPTION = 280;
-const COVER_HOSTS = ['youtube.com', 'youtu.be', 'vimeo.com', 'itch.io', 'twitch.tv', 'dribbble.com', 'behance.net', 'artstation.com'];
+const COVER_HOSTS = ['roblox.com', 'youtube.com', 'youtu.be', 'vimeo.com', 'itch.io', 'twitch.tv', 'dribbble.com', 'behance.net', 'artstation.com'];
 const GITHUB_RESERVED = ['orgs', 'topics', 'features', 'marketplace', 'settings', 'sponsors', 'about', 'pricing', 'login', 'explore', 'collections', 'trending', 'notifications', 'search'];
 // Inline chips are plain Markdown links marked with the title "pretty":
 // [Title](https://example.com "pretty"). Without the plugin they stay ordinary links.
@@ -492,6 +492,49 @@ async function fetchItch(url) {
         image: text('imageurl'),
         author: game.creator,
         site: 'itch.io',
+    };
+}
+
+// Roblox game links (roblox.com/games/<placeId>/...): Roblox's open APIs give the name,
+// description, creator and the wide game thumbnail. Share links (roblox.com/share?code=...)
+// only resolve for signed-in users, so they keep what the page itself shows.
+function robloxPlace(url) {
+    try {
+        const u = new URL(url);
+        if (!/(^|\.)roblox\.com$/i.test(u.hostname)) return null;
+        const m = u.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?games\/(\d+)/i);
+        return m ? m[1] : null;
+    } catch (e) { return null; }
+}
+
+async function fetchRoblox(url) {
+    const place = robloxPlace(url);
+    const json = async (u) => {
+        const res = await request({ url: u });
+        if (res.status >= 400) throw new Error('HTTP ' + res.status);
+        return res.json;
+    };
+    const { universeId } = await json(`https://apis.roblox.com/universes/v1/places/${place}/universe`);
+    if (!universeId) throw new Error('no universe');
+    const game = ((await json(`https://games.roblox.com/v1/games?universeIds=${universeId}`)).data || [])[0];
+    if (!game) throw new Error('no game');
+    let image = '';
+    try {
+        const thumbs = (await json(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${universeId}&size=768x432&format=Png&countPerUniverse=1`)).data || [];
+        const first = thumbs[0] && (thumbs[0].thumbnails || []).find((x) => x.state === 'Completed');
+        image = first ? first.imageUrl : '';
+        if (!image) {
+            const icons = (await json(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${universeId}&size=512x512&format=Png`)).data || [];
+            image = icons[0] && icons[0].state === 'Completed' ? icons[0].imageUrl : '';
+        }
+    } catch (e) { /* card without a picture */ }
+    return {
+        title: clean(game.name, 200),
+        description: clean(game.description, MAX_DESCRIPTION),
+        image,
+        author: clean(game.creator && game.creator.name, 80),
+        favicon: 'https://images.rbxcdn.com/905bd722ee0a6ceda3caacde54c0b081.png',
+        site: 'Roblox',
     };
 }
 
@@ -1070,6 +1113,9 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
             try { return await fetchYoutube(url); } catch (e) { /* fall back to the page */ }
         }
         if (isTiktok(url)) return fetchTiktok(url);
+        if (robloxPlace(url)) {
+            try { return await fetchRoblox(url); } catch (e) { /* fall back to the page */ }
+        }
         if (googleKind(url)) {
             // Private files only give Google's sign-in page: treat that as "no preview".
             const meta = await fetchGeneric(googleFetchUrl(url));
