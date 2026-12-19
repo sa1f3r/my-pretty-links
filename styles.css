@@ -1,1 +1,374 @@
-/* My Pretty Links */
+/* My Pretty Links
+   All colors come from the active theme's variables, so cards follow any theme
+   in light and dark mode. Override the --mpl-* variables to restyle them. */
+
+.mpl-root {
+    --mpl-radius: var(--radius-l, 12px);
+    --mpl-radius-inner: calc(var(--mpl-radius) - 4px);
+    --mpl-bg: color-mix(in srgb, var(--text-normal) 3%, transparent);
+    --mpl-bg-hover: color-mix(in srgb, var(--text-normal) 6%, transparent);
+    --mpl-border: var(--background-modifier-border);
+    --mpl-border-hover: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+    --mpl-accent: var(--interactive-accent);
+    --mpl-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.35);
+
+    container-type: inline-size;
+    margin: 0.75em 0;
+}
+
+.markdown-rendered .mpl-root,
+.markdown-source-view .mpl-root {
+    padding: 0;
+    background: none;
+}
+
+/* ---------- card shell ---------- */
+
+.mpl-card {
+    position: relative;
+    display: flex;
+    overflow: hidden;
+    cursor: pointer;
+    color: var(--text-normal);
+    background: var(--mpl-bg);
+    border: 1px solid var(--mpl-border);
+    border-radius: var(--mpl-radius);
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s ease;
+    user-select: none;
+}
+
+.mpl-card:hover {
+    background: var(--mpl-bg-hover);
+    border-color: var(--mpl-border-hover);
+    box-shadow: var(--mpl-shadow);
+    transform: translateY(-1px);
+}
+
+.mpl-card:active {
+    transform: translateY(0);
+}
+
+.mpl-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+}
+
+/* ---------- shared bits ---------- */
+
+.mpl-site {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-muted);
+}
+
+.mpl-host {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mpl-favicon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+}
+
+.mpl-favicon--fallback {
+    display: inline-flex;
+    color: var(--text-faint);
+}
+
+.mpl-favicon--fallback svg {
+    width: 14px;
+    height: 14px;
+}
+
+.mpl-title {
+    font-weight: var(--font-semibold, 600);
+    line-height: 1.35;
+    color: var(--text-normal);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    word-break: break-word;
+}
+
+.mpl-desc {
+    font-size: var(--font-ui-small, 13px);
+    line-height: 1.45;
+    color: var(--text-muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    word-break: break-word;
+}
+
+.mpl-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 2px;
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-muted);
+}
+
+.mpl-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.mpl-stat-icon {
+    display: inline-flex;
+}
+
+.mpl-stat-icon svg {
+    width: 13px;
+    height: 13px;
+}
+
+.mpl-lang-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--mpl-accent);
+}
+
+.mpl-thumb {
+    flex: none;
+    overflow: hidden;
+    background: var(--background-modifier-hover);
+}
+
+.mpl-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.35s ease;
+}
+
+.mpl-card:hover .mpl-thumb img {
+    transform: scale(1.03);
+}
+
+/* ---------- more button ---------- */
+
+.mpl-more {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 4px;
+    border-radius: var(--radius-s, 4px);
+    background: var(--background-primary);
+    color: var(--text-muted);
+    box-shadow: 0 0 0 1px var(--mpl-border);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.mpl-card:hover .mpl-more,
+.is-mobile .mpl-more {
+    opacity: 1;
+}
+
+/* ---------- layout: card (text left, image right) ---------- */
+
+.mpl-card--card {
+    min-height: 104px;
+}
+
+.mpl-card--card .mpl-body {
+    justify-content: center;
+    padding: 12px 16px;
+}
+
+.mpl-card--card .mpl-thumb {
+    order: 2;
+    width: min(32%, 220px);
+    margin: 6px;
+    border-radius: var(--mpl-radius-inner);
+}
+
+.mpl-card--card .mpl-title {
+    -webkit-line-clamp: 1;
+}
+
+.mpl-card--card:not(.mpl-no-image) .mpl-more {
+    right: calc(min(32%, 220px) + 12px);
+}
+
+/* ---------- layout: cover (image on top) ---------- */
+
+.mpl-card--cover {
+    flex-direction: column;
+    max-width: 480px;
+}
+
+.mpl-card--cover .mpl-thumb {
+    aspect-ratio: 1.91 / 1;
+    width: 100%;
+}
+
+.mpl-card--cover .mpl-body {
+    padding: 10px 14px 12px;
+}
+
+.mpl-card--cover .mpl-site {
+    order: 3;
+}
+
+.mpl-card--cover .mpl-more {
+    top: 8px;
+    right: 8px;
+}
+
+/* ---------- layout: compact (one-line chip) ---------- */
+
+.mpl-root:has(.mpl-card--compact) {
+    margin: 0.35em 0;
+}
+
+.mpl-card--compact {
+    display: inline-flex;
+    max-width: 100%;
+    border-radius: 999px;
+}
+
+.mpl-card--compact .mpl-body {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 14px 4px 10px;
+}
+
+.mpl-card--compact .mpl-site {
+    display: contents;
+}
+
+.mpl-card--compact .mpl-favicon {
+    order: 0;
+}
+
+.mpl-card--compact .mpl-title {
+    order: 1;
+}
+
+.mpl-card--compact .mpl-host {
+    order: 2;
+    flex: none;
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-muted);
+}
+
+.mpl-card--compact .mpl-title {
+    -webkit-line-clamp: 1;
+    font-weight: var(--font-medium, 500);
+    font-size: var(--font-ui-small, 13px);
+}
+
+.mpl-card--compact:hover {
+    transform: none;
+}
+
+/* ---------- loading and errors ---------- */
+
+.mpl-loading {
+    cursor: default;
+}
+
+.mpl-loading .mpl-title {
+    color: var(--text-muted);
+    font-weight: var(--font-normal, 400);
+}
+
+.mpl-skeleton {
+    height: 10px;
+    width: 85%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--background-modifier-hover) 25%, var(--background-modifier-border) 50%, var(--background-modifier-hover) 75%);
+    background-size: 200% 100%;
+    animation: mpl-shimmer 1.4s linear infinite;
+}
+
+.mpl-skeleton--short {
+    width: 55%;
+}
+
+@keyframes mpl-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+.mpl-error {
+    border-style: dashed;
+}
+
+.mpl-error .mpl-title {
+    font-weight: var(--font-normal, 400);
+    color: var(--text-muted);
+    word-break: break-all;
+}
+
+.mpl-error-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-error);
+}
+
+.mpl-retry {
+    font-size: var(--font-ui-smaller, 12px);
+    padding: 2px 10px;
+    height: auto;
+}
+
+.mpl-message {
+    font-size: var(--font-ui-small, 13px);
+    color: var(--text-error);
+}
+
+/* ---------- narrow notes and mobile ---------- */
+
+@container (max-width: 420px) {
+    .mpl-card--card .mpl-desc {
+        -webkit-line-clamp: 1;
+    }
+    .mpl-card--card .mpl-thumb {
+        width: 34%;
+    }
+}
+
+@container (max-width: 280px) {
+    .mpl-card--card .mpl-thumb {
+        display: none;
+    }
+    .mpl-card--card .mpl-more {
+        right: 6px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mpl-card,
+    .mpl-thumb img {
+        transition: none;
+    }
+    .mpl-card:hover,
+    .mpl-card:hover .mpl-thumb img {
+        transform: none;
+    }
+    .mpl-skeleton {
+        animation: none;
+    }
+}
