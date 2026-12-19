@@ -329,6 +329,85 @@
     transform: none;
 }
 
+/* ---------- inline chip (inside a line of text) ---------- */
+
+.mpl-inline {
+    --mpl-bg: color-mix(in srgb, var(--text-normal) 5%, transparent);
+    --mpl-bg-hover: color-mix(in srgb, var(--text-normal) 9%, transparent);
+    --mpl-border: var(--background-modifier-border);
+    --mpl-border-hover: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 0 8px 0 6px;
+    margin: 0 1px;
+    vertical-align: baseline;
+    line-height: 1.55;
+    font-size: 0.92em;
+    color: var(--text-normal);
+    background: var(--mpl-bg);
+    border: 1px solid var(--mpl-border);
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    user-select: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mpl-inline:hover {
+    background: var(--mpl-bg-hover);
+    border-color: var(--mpl-border-hover);
+}
+
+.mpl-inline .mpl-favicon {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+}
+
+.mpl-inline .mpl-favicon--fallback svg {
+    width: 12px;
+    height: 12px;
+}
+
+.mpl-inline-title {
+    min-width: 0;
+    max-width: 28em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: var(--font-medium, 500);
+}
+
+/* Copy button takes no room until hover, so the chip doesn't jump around in the text. */
+.mpl-inline .mpl-copy {
+    flex: none;
+    max-width: 0;
+    padding: 1px 0;
+    margin-left: -5px;
+    overflow: hidden;
+    opacity: 0;
+    background: none;
+    box-shadow: none;
+    transition: opacity 0.15s ease, max-width 0.15s ease, margin 0.15s ease;
+}
+
+.mpl-inline .mpl-copy svg {
+    width: 12px;
+    height: 12px;
+}
+
+.mpl-inline:hover .mpl-copy,
+.mpl-inline .mpl-copy:focus-visible,
+.is-mobile .mpl-inline .mpl-copy {
+    max-width: 18px;
+    margin-left: 0;
+    margin-right: -4px;
+    opacity: 1;
+}
+
 /* ---------- loading and errors ---------- */
 
 .mpl-loading {

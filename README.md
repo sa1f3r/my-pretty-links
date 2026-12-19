@@ -11,6 +11,7 @@ Turn pasted links into preview cards with a cover image, title, description and 
   - **Card**: image on the left, text on the right.
   - **Cover**: a large image on top, for videos and game pages.
   - **Compact**: a one-line chip that sits among your text.
+- **Inline chips**: paste a link in the middle of a sentence and turn it into a small chip that sits in your text.
 - **Look picked by site**: YouTube, Vimeo, itch.io and similar sites get a cover.
 - **GitHub repositories** show stars and the main language.
 - **Copy link button** appears when you hover a card.
@@ -31,11 +32,20 @@ To install it by hand, download `main.js`, `manifest.json` and `styles.css` from
 2. In the menu that opens, choose **Card**, **Cover** or **Compact**.
 3. The plugin loads the page's preview and saves it in the note. Click the card to open the link.
 
+Paste a link in the middle of a line and choose **Inline chip** to get a small chip right in your text. It's stored as a regular Markdown link with a `"pretty"` title, so it stays a normal link anywhere else:
+
+```markdown
+Check out [sa1f3r/MyTasks](https://github.com/sa1f3r/MyTasks "pretty") for tasks.
+```
+
+Click a chip to open the link, hover it to copy the link, or right-click it to refresh the title, edit it, or turn it back into a plain link.
+
 You can also use these commands from the command palette:
 
 - **Turn the link on this line into a card**
 - **Insert card from clipboard link**
 - **Convert Link Embed blocks in this note**
+- **Turn the link under the cursor into an inline chip**
 
 A card is a plain code block in your note:
 
@@ -54,6 +64,7 @@ Only `url` is required: the plugin fetches the rest and writes it into the block
 ## Settings
 
 - **When you paste a link**: ask what to do, always make a card, or do nothing.
+- **Inline chips when pasting into text**: whether a link pasted in the middle of a line can become a chip.
 - **Default look** and **Pick the look by site**.
 - **Show description**, **Show site icon**, **GitHub repository stats**.
 
@@ -90,6 +101,7 @@ You can restyle cards with a CSS snippet through these variables on `.mpl-root`:
 - **Кнопка копирования ссылки** появляется при наведении на карточку.
 - **Меню карточки** (кнопка «⋯» или правый клик): сменить вид, обновить, скопировать ссылку, превратить обратно в обычную ссылку.
 - **Переезд с Link Embed**: команда превращает блоки `embed` в заметке в карточки.
+- **Плашки в тексте**: ссылку, вставленную посреди предложения, можно превратить в маленькую плашку прямо в строке. Она хранится как обычная Markdown-ссылка с пометкой `"pretty"`, так что без плагина остаётся нормальной ссылкой.
 
 ### Установка
 

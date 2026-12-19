@@ -1,8 +1,11 @@
 const obsidian = require('obsidian');
 const {
-    Plugin, PluginSettingTab, Setting, Menu, Notice, TFile,
-    requestUrl, parseYaml, stringifyYaml, setIcon, moment,
+    Plugin, PluginSettingTab, Setting, Menu, Notice, TFile, MarkdownView,
+    requestUrl, parseYaml, stringifyYaml, setIcon, moment, editorLivePreviewField,
 } = obsidian;
+// Obsidian ships CodeMirror 6 to plugins at runtime; used to draw inline chips in Live Preview.
+const { ViewPlugin, Decoration, WidgetType } = require('@codemirror/view');
+const { RangeSetBuilder } = require('@codemirror/state');
 
 const BLOCK = 'prettylink';
 const LAYOUTS = ['card', 'cover', 'compact'];
@@ -11,6 +14,11 @@ const KEY_ORDER = ['url', 'title', 'description', 'image', 'favicon', 'site', 'a
 const MAX_DESCRIPTION = 280;
 const COVER_HOSTS = ['youtube.com', 'youtu.be', 'vimeo.com', 'itch.io', 'twitch.tv', 'dribbble.com', 'behance.net', 'artstation.com'];
 const GITHUB_RESERVED = ['orgs', 'topics', 'features', 'marketplace', 'settings', 'sponsors', 'about', 'pricing', 'login', 'explore', 'collections', 'trending', 'notifications', 'search'];
+// Inline chips are plain Markdown links marked with the title "pretty":
+// [Title](https://example.com "pretty"). Without the plugin they stay ordinary links.
+const INLINE_MARK = 'pretty';
+const INLINE_RE = () => /\[((?:\\.|[^\\\]\n])*)\]\((https?:\/\/[^\s)]+) "pretty"\)/g;
+const MAX_CHIP_TITLE = 80;
 const BLOCK_RE = () => /(^|\n)([ \t>]*)(`{3,}|~{3,})prettylink[^\n]*\n([\s\S]*?)\n\2\3[ \t]*(?=\n|$)/g;
 
 const DEFAULT_SETTINGS = {
@@ -20,6 +28,8 @@ const DEFAULT_SETTINGS = {
     showDescription: true,
     showFavicon: true,
     githubStats: true,
+    inlinePaste: true,
+    favicons: {},
 };
 
 // ---------- i18n ----------
@@ -46,6 +56,12 @@ const I18N = {
         cmd_convert_line: 'Turn the link on this line into a card',
         cmd_insert_clipboard: 'Insert card from clipboard link',
         cmd_convert_embeds: 'Convert Link Embed blocks in this note',
+        cmd_make_inline: 'Turn the link under the cursor into an inline chip',
+        inline_chip: 'Inline chip',
+        edit_source: 'Edit',
+        no_url_cursor: 'No link under the cursor',
+        s_inline: 'Inline chips when pasting into text',
+        s_inline_desc: 'A link pasted in the middle of a line can become a small chip.',
         s_paste: 'When you paste a link',
         s_paste_desc: 'Applies when a link is pasted on an empty line.',
         s_paste_ask: 'Ask what to do',
@@ -80,6 +96,12 @@ const I18N = {
         cmd_convert_line: 'Превратить ссылку на строке в карточку',
         cmd_insert_clipboard: 'Вставить карточку из буфера обмена',
         cmd_convert_embeds: 'Превратить блоки Link Embed в заметке в карточки',
+        cmd_make_inline: 'Превратить ссылку под курсором в плашку в тексте',
+        inline_chip: 'Плашка в тексте',
+        edit_source: 'Редактировать',
+        no_url_cursor: 'Под курсором нет ссылки',
+        s_inline: 'Плашки при вставке в текст',
+        s_inline_desc: 'Ссылка, вставленная посреди строки, может стать маленькой плашкой.',
         s_paste: 'При вставке ссылки',
         s_paste_desc: 'Срабатывает, когда ссылка вставляется в пустую строку.',
         s_paste_ask: 'Спрашивать',
@@ -155,6 +177,44 @@ function serialize(data) {
 
 function buildBlock(data) {
     return '```' + BLOCK + '\n' + serialize(data) + '\n```';
+}
+
+function escapeLinkText(text) {
+    return String(text).replace(/[\\[\]]/g, '\\$&');
+}
+
+function unescapeLinkText(text) {
+    return String(text).replace(/\\([\\[\]])/g, '$1');
+}
+
+function safeUrl(url) {
+    return url.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+function buildInline(title, url) {
+    return `[${escapeLinkText(title)}](${url} "${INLINE_MARK}")`;
+}
+
+// True when `line` sits inside a fenced code block or the frontmatter.
+function inCodeOrFrontmatter(editor, line) {
+    let fence = null;
+    let front = editor.getLine(0).trim() === '---';
+    for (let i = front ? 1 : 0; i < line; i++) {
+        const text = editor.getLine(i);
+        if (front) { if (text.trim() === '---') front = false; continue; }
+        const m = text.match(/^[\s>]*(`{3,}|~{3,})/);
+        if (!m) continue;
+        if (!fence) fence = m[1];
+        else if (m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+    }
+    return front || fence !== null;
+}
+
+// True when the cursor is inside inline code, a Markdown link target or a wikilink.
+function insideMarkup(lineText, ch) {
+    const before = lineText.slice(0, ch);
+    if ((before.match(/`/g) || []).length % 2) return true;
+    return /\]\($/.test(before) || /\[\[[^\]]*$/.test(before) || /<$/.test(before);
 }
 
 function stripPrefix(body, prefix) {
@@ -316,7 +376,16 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
         this.registerMarkdownCodeBlockProcessor(BLOCK, (source, el, ctx) => this.processBlock(source, el, ctx));
 
-        this.registerEvent(this.app.workspace.on('editor-paste', (evt, editor) => this.onPaste(evt, editor)));
+        this.registerEvent(this.app.workspace.on('editor-paste', (evt, editor, info) => this.onPaste(evt, editor, info)));
+
+        this.registerMarkdownPostProcessor((el, ctx) => this.renderInlineChips(el, ctx));
+        this.registerEditorExtension(this.inlineChipExtension());
+
+        this.addCommand({
+            id: 'make-inline-chip',
+            name: t('cmd_make_inline'),
+            editorCallback: (editor, info) => this.makeInlineAtCursor(editor, info),
+        });
 
         this.addCommand({
             id: 'convert-line',
@@ -350,6 +419,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
     async loadSettings() {
         this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        this.settings.favicons = Object.assign({}, this.settings.favicons);
     }
 
     async saveSettings() {
@@ -358,12 +428,26 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
 
     // ----- paste -----
 
-    onPaste(evt, editor) {
+    onPaste(evt, editor, info) {
         if (evt.defaultPrevented || this.settings.pasteAction === 'link') return;
         const text = ((evt.clipboardData && evt.clipboardData.getData('text/plain')) || '').trim();
         if (!isUrl(text) || editor.somethingSelected()) return;
         const cursor = editor.getCursor();
-        if (editor.getLine(cursor.line).trim() !== '') return;
+        const lineText = editor.getLine(cursor.line);
+
+        if (lineText.trim() !== '') {
+            if (!this.settings.inlinePaste || insideMarkup(lineText, cursor.ch) || inCodeOrFrontmatter(editor, cursor.line)) return;
+            evt.preventDefault();
+            const path = info && info.file ? info.file.path : null;
+            if (this.settings.pasteAction === 'card') {
+                this.insertInline(editor, path, cursor, text, 0);
+                return;
+            }
+            editor.replaceSelection(text);
+            this.showInlinePasteMenu(editor, path, cursor, text);
+            return;
+        }
+        if (inCodeOrFrontmatter(editor, cursor.line)) return;
 
         evt.preventDefault();
         if (this.settings.pasteAction === 'card') {
@@ -372,6 +456,235 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         }
         editor.replaceSelection(text);
         this.showPasteMenu(editor, cursor.line, text);
+    }
+
+    menuPosition(editor, pos) {
+        try {
+            const cm = editor.cm;
+            const coords = cm && cm.coordsAtPos ? cm.coordsAtPos(editor.posToOffset(pos)) : null;
+            if (coords) return { x: coords.left, y: coords.bottom + 4 };
+        } catch (e) { /* fall through */ }
+        return { x: window.innerWidth / 2, y: window.innerHeight / 3 };
+    }
+
+    // ----- inline chips -----
+
+    showInlinePasteMenu(editor, path, from, url) {
+        const menu = new Menu();
+        menu.addItem((item) => item.setTitle(t('inline_chip')).setIcon('link').onClick(() => {
+            const to = { line: from.line, ch: from.ch + url.length };
+            if (editor.getRange(from, to) !== url) return;
+            this.insertInline(editor, path, from, url, url.length);
+        }));
+        menu.addItem((item) => item.setTitle(t('keep_link')).setIcon('x').onClick(() => {}));
+        menu.showAtPosition(this.menuPosition(editor, { line: from.line, ch: from.ch + url.length }));
+    }
+
+    // Writes a chip with the site name as a stand-in title, then swaps in the page title once it loads.
+    insertInline(editor, path, from, url, replaceLength, title) {
+        const safe = safeUrl(url);
+        const placeholder = buildInline(title || hostOf(url), safe);
+        editor.replaceRange(placeholder, from, { line: from.line, ch: from.ch + replaceLength });
+        editor.setCursor({ line: from.line, ch: from.ch + placeholder.length });
+        if (!title) this.fillInlineTitle(path, placeholder, safe);
+    }
+
+    async fillInlineTitle(path, placeholder, url) {
+        let meta;
+        try { meta = await this.fetchMeta(url); } catch (e) { return; }
+        this.rememberFavicon(url, meta.favicon);
+        const title = clean(meta.title, MAX_CHIP_TITLE);
+        if (!title) return;
+        await this.replaceInNote(path, placeholder, buildInline(title, url));
+    }
+
+    // Replaces the first occurrence of `from` in the note, through the open editor when there is one.
+    async replaceInNote(path, from, to) {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (view && view.file && (!path || view.file.path === path)) {
+            const editor = view.editor;
+            for (let i = 0; i < editor.lineCount(); i++) {
+                const ch = editor.getLine(i).indexOf(from);
+                if (ch < 0) continue;
+                editor.replaceRange(to, { line: i, ch }, { line: i, ch: ch + from.length });
+                return true;
+            }
+            return false;
+        }
+        const file = path && this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) return false;
+        let done = false;
+        await this.app.vault.process(file, (text) => {
+            const i = text.indexOf(from);
+            if (i < 0) return text;
+            done = true;
+            return text.slice(0, i) + to + text.slice(i + from.length);
+        });
+        return done;
+    }
+
+    makeInlineAtCursor(editor, info) {
+        const cursor = editor.getCursor();
+        const text = editor.getLine(cursor.line);
+        const path = info && info.file ? info.file.path : null;
+        const patterns = [
+            /\[((?:\\.|[^\\\]\n])*)\]\((https?:\/\/[^\s)]+)(?: "[^"]*")?\)/g,
+            // Allows balanced parentheses (Wikipedia-style) and drops trailing punctuation.
+            /<?(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+?)(?=[.,;:!?'"]*(?:\s|>|$))>?/g,
+        ];
+        for (const re of patterns) {
+            let m;
+            while ((m = re.exec(text))) {
+                const start = m.index;
+                const end = start + m[0].length;
+                if (cursor.ch < start || cursor.ch > end) continue;
+                const isMd = m.length > 2;
+                const url = isMd ? m[2] : m[1];
+                const title = isMd && m[1].trim() && m[1] !== url ? unescapeLinkText(m[1]) : null;
+                this.insertInline(editor, path, { line: cursor.line, ch: start }, url, m[0].length, title);
+                return;
+            }
+        }
+        new Notice(t('no_url_cursor'));
+    }
+
+    rememberFavicon(url, favicon) {
+        if (!favicon) return;
+        const host = hostOf(url);
+        if (this.settings.favicons[host] === favicon) return;
+        this.settings.favicons[host] = favicon;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => this.saveSettings(), 2000);
+    }
+
+    buildChip(title, url, onMenu) {
+        const chip = createSpan({ cls: 'mpl-inline', attr: { 'aria-label': url, 'data-tooltip-position': 'top' } });
+        if (this.settings.showFavicon) {
+            const src = this.settings.favicons[hostOf(url)] || absolutize('/favicon.ico', url);
+            const icon = chip.createEl('img', { cls: 'mpl-favicon', attr: { src, alt: '', referrerpolicy: 'no-referrer' } });
+            icon.addEventListener('error', () => {
+                const fallback = createSpan({ cls: 'mpl-favicon mpl-favicon--fallback' });
+                setIcon(fallback, 'globe');
+                icon.replaceWith(fallback);
+            });
+        }
+        chip.createSpan({ cls: 'mpl-inline-title', text: title });
+        this.copyButton(chip, url);
+        this.bindOpen(chip, url);
+        chip.addEventListener('contextmenu', (evt) => {
+            evt.preventDefault();
+            evt.stopPropagation();
+            const menu = new Menu();
+            menu.addItem((item) => item.setTitle(t('copy_url')).setIcon('copy').onClick(async () => {
+                await navigator.clipboard.writeText(url);
+                new Notice(t('copied'));
+            }));
+            if (onMenu) onMenu(menu, chip);
+            menu.showAtMouseEvent(evt);
+        });
+        return chip;
+    }
+
+    // Reading view: swap marked links for chips.
+    renderInlineChips(el, ctx) {
+        const links = el.querySelectorAll('a.external-link');
+        if (!links.length) return;
+        let source = null;
+        for (const a of Array.from(links)) {
+            const href = a.getAttribute('href') || '';
+            let marked = a.getAttribute('title') === INLINE_MARK || a.getAttribute('aria-label') === INLINE_MARK;
+            if (!marked) {
+                if (source === null) {
+                    const info = ctx.getSectionInfo(el);
+                    source = info ? info.text.split('\n').slice(info.lineStart, info.lineEnd + 1).join('\n') : '';
+                }
+                marked = source.includes('](' + href + ' "' + INLINE_MARK + '")');
+            }
+            if (marked && isUrl(href)) a.replaceWith(this.buildChip(a.textContent || hostOf(href), href));
+        }
+    }
+
+    // Live Preview: draw chips in place of the link source, unless the cursor is on it.
+    inlineChipExtension() {
+        const plugin = this;
+
+        class ChipWidget extends WidgetType {
+            constructor(title, url) {
+                super();
+                this.title = title;
+                this.url = url;
+            }
+            eq(other) { return other.title === this.title && other.url === this.url; }
+            toDOM(view) {
+                return plugin.buildChip(this.title, this.url, (menu, chip) => plugin.addEditorChipItems(menu, view, chip, this.title, this.url));
+            }
+            ignoreEvent() { return true; }
+        }
+
+        const isLive = (state) => {
+            try { return state.field(editorLivePreviewField); } catch (e) { return false; }
+        };
+
+        const build = (view) => {
+            const builder = new RangeSetBuilder();
+            if (!isLive(view.state)) return builder.finish();
+            const ranges = view.state.selection.ranges;
+            for (const { from, to } of view.visibleRanges) {
+                const text = view.state.doc.sliceString(from, to);
+                const re = INLINE_RE();
+                let m;
+                while ((m = re.exec(text))) {
+                    const start = from + m.index;
+                    const end = start + m[0].length;
+                    if (ranges.some((r) => r.from <= end && r.to >= start)) continue;
+                    builder.add(start, end, Decoration.replace({ widget: new ChipWidget(unescapeLinkText(m[1]), m[2]) }));
+                }
+            }
+            return builder.finish();
+        };
+
+        return ViewPlugin.fromClass(class {
+            constructor(view) { this.decorations = build(view); }
+            update(u) {
+                if (u.docChanged || u.viewportChanged || u.selectionSet || isLive(u.startState) !== isLive(u.state)) {
+                    this.decorations = build(u.view);
+                }
+            }
+        }, { decorations: (v) => v.decorations });
+    }
+
+    addEditorChipItems(menu, view, chip, title, url) {
+        const locate = () => {
+            let pos;
+            try { pos = view.posAtDOM(chip); } catch (e) { return null; }
+            const line = view.state.doc.lineAt(pos);
+            const re = INLINE_RE();
+            let m;
+            while ((m = re.exec(line.text))) {
+                const from = line.from + m.index;
+                const to = from + m[0].length;
+                if (pos >= from && pos <= to) return { from, to };
+            }
+            return null;
+        };
+        const replace = (text) => {
+            const at = locate();
+            if (at) view.dispatch({ changes: { from: at.from, to: at.to, insert: text } });
+        };
+        menu.addItem((item) => item.setTitle(t('refresh')).setIcon('refresh-cw').onClick(async () => {
+            let meta;
+            try { meta = await this.fetchMeta(url); } catch (e) { new Notice(t('failed')); return; }
+            this.rememberFavicon(url, meta.favicon);
+            const fresh = clean(meta.title, MAX_CHIP_TITLE);
+            if (fresh) replace(buildInline(fresh, url));
+        }));
+        menu.addItem((item) => item.setTitle(t('edit_source')).setIcon('pencil').onClick(() => {
+            const at = locate();
+            if (at) { view.dispatch({ selection: { anchor: at.from + 1, head: at.from + 1 + escapeLinkText(title).length } }); view.focus(); }
+        }));
+        menu.addItem((item) => item.setTitle(t('to_plain')).setIcon('link-2').onClick(() => {
+            replace(`[${escapeLinkText(title)}](${url})`);
+        }));
     }
 
     showPasteMenu(editor, line, url) {
@@ -476,6 +789,7 @@ module.exports = class MyPrettyLinksPlugin extends Plugin {
         this.inflight.add(key);
         try {
             const meta = await this.fetchMeta(data.url);
+            this.rememberFavicon(data.url, meta.favicon);
             if (!meta.title) meta.title = hostOf(data.url);
             const next = Object.assign({}, meta, data, { title: data.title || meta.title });
             const written = await this.updateBlock(ctx, source, next);
@@ -723,6 +1037,11 @@ class PrettyLinksSettingTab extends PluginSettingTab {
                 .addOption('link', t('s_paste_link'))
                 .setValue(s.pasteAction)
                 .onChange((v) => { s.pasteAction = v; save(); }));
+
+        new Setting(containerEl)
+            .setName(t('s_inline'))
+            .setDesc(t('s_inline_desc'))
+            .addToggle((tg) => tg.setValue(s.inlinePaste).onChange((v) => { s.inlinePaste = v; save(); }));
 
         new Setting(containerEl)
             .setName(t('s_layout'))
