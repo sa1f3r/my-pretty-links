@@ -1,0 +1,9 @@
+{
+  "id": "my-pretty-links",
+  "name": "My Pretty Links",
+  "version": "0.1.0",
+  "minAppVersion": "0.15.0",
+  "description": "Turns pasted links into pretty preview cards",
+  "author": "sa1fer",
+  "isDesktopOnly": false
+}
